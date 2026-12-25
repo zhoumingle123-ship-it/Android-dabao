@@ -341,6 +341,96 @@
                 app:singleSelection="true" />
         </LinearLayout>
 
+        <!-- Usage Guide Card -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:background="@drawable/bg_card_bear"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="使用说明"
+                android:textColor="@color/bear_ink"
+                android:textSize="15sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="1. 快速开启"
+                android:textColor="@color/bear_ink"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="3dp"
+                android:lineSpacingExtra="3dp"
+                android:text="· 先授权“悬浮窗权限”（通知栏权限建议一并开启）。\n· 想让熊跟着你敲键盘，请开启“键盘打字感知”（无障碍）。\n· 回到本页点击“开启桌面自嘲熊”即可。"
+                android:textColor="@color/bear_muted"
+                android:textSize="12sp" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="2. 桌面互动"
+                android:textColor="@color/bear_ink"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="3dp"
+                android:lineSpacingExtra="3dp"
+                android:text="· 单击：戳一戳触发“害羞”（约 2.2 秒）。\n· 拖拽：切换“拎起”晃动，靠近屏幕左右边缘会微吸附。\n· 长按：弹出快捷菜单，可喂喝水/汉堡（9 秒）、切动作、穿透或关闭。\n· 锁定穿透后：下拉通知栏点击“解锁穿透 / 显示 / 关闭”。"
+                android:textColor="@color/bear_muted"
+                android:textSize="12sp" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="3. 触发规则（不随机轮换）"
+                android:textColor="@color/bear_ink"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="3dp"
+                android:lineSpacingExtra="3dp"
+                android:text="· 键盘打字：正常输入→打字；1 秒狂敲 ≥5 次→冒汗；停手 2.5 秒恢复。\n· 电量状态：≤20% 未充电→冒汗；充电中→休息。\n· 时段久坐：深夜（23:30–07:00）或 15 分钟无互动→休息；饭点（11:30–13:30 / 17:30–19:30）→吃汉堡 3 分钟；整点→喝水 2 分钟。\n· 无任何触发时：安静待机呼吸与自然眨眼。"
+                android:textColor="@color/bear_muted"
+                android:textSize="12sp" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="4. 隐私说明"
+                android:textColor="@color/bear_ink"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="3dp"
+                android:lineSpacingExtra="3dp"
+                android:text="“键盘打字感知”仅在本地记录输入事件频率，不读取任何文字、聊天内容或密码；本应用没有任何联网权限。"
+                android:textColor="@color/bear_muted"
+                android:textSize="12sp" />
+        </LinearLayout>
+
         <!-- Footer Tip -->
         <TextView
             android:layout_width="match_parent"
