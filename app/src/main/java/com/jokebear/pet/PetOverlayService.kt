@@ -15,6 +15,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.DisplayMetrics
 import android.util.TypedValue
@@ -27,6 +28,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
+import java.util.Calendar
 import kotlin.math.abs
 
 class PetOverlayService : Service() {
@@ -42,31 +44,50 @@ class PetOverlayService : Service() {
     private var menuParams: WindowManager.LayoutParams? = null
 
     private var isHidden = false
+    private var isDragging = false
     private var currentBattery: BatterySnapshot = BatterySnapshot(100, false)
-    private var autoStateIndex = 0
-    private var stateBeforeTemp: PetState = PetState.IDLE
 
-    private val autoCycleRunnable = object : Runnable {
+    // Trigger timestamps (monotonic elapsedRealtime)
+    private var lastInteractionAtMs: Long = 0L
+    private var tempOverrideState: PetState? = null
+    private var tempOverrideUntilMs: Long = 0L
+
+    private var typingActive: Boolean = false
+    private var typingFrantic: Boolean = false
+
+    // One-shot meal/hour window deduplication keys
+    private var lastMealWindowKey: String? = null
+    private var lastSipHourKey: String? = null
+    private var scheduledState: PetState? = null
+    private var scheduledUntilMs: Long = 0L
+
+    private val periodicCheckRunnable = object : Runnable {
         override fun run() {
-            if (shouldAutoCycle()) {
-                val list = PetState.autoCycleStates
-                autoStateIndex = (autoStateIndex + 1) % list.size
-                applyState(list[autoStateIndex])
-            }
-            handler.postDelayed(this, AUTO_CYCLE_INTERVAL_MS)
+            evaluateState()
+            handler.postDelayed(this, TRIGGER_CHECK_INTERVAL_MS)
         }
     }
 
-    private val restoreTempStateRunnable = Runnable {
-        if (petView?.getPetState() == PetState.POKE) {
-            applyEffectiveState()
+    private val clearTempRunnable = Runnable {
+        val now = SystemClock.elapsedRealtime()
+        if (now >= tempOverrideUntilMs) {
+            tempOverrideState = null
+            evaluateState()
         }
+    }
+
+    private val typingTimeoutRunnable = Runnable {
+        typingActive = false
+        typingFrantic = false
+        evaluateState()
     }
 
     override fun onCreate() {
         super.onCreate()
         prefs = PetPreferences(this)
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        lastInteractionAtMs = SystemClock.elapsedRealtime()
+
         createNotificationChannel()
         val fgsType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
@@ -77,14 +98,13 @@ class PetOverlayService : Service() {
 
         batteryMonitor = BatteryStateMonitor(this) { snapshot ->
             currentBattery = snapshot
-            if (prefs.batteryLink && prefs.lockedStateId == null &&
-                petView?.getPetState() != PetState.DRAG &&
-                petView?.getPetState() != PetState.POKE
-            ) {
-                applyEffectiveState()
-            }
+            evaluateState()
         }
         batteryMonitor.start()
+
+        TypingAccessibilityService.listener = { frantic ->
+            handler.post { onTypingEvent(frantic) }
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -119,27 +139,29 @@ class PetOverlayService : Service() {
             ACTION_APPLY_SETTINGS -> {
                 ensureOverlayAttached()
                 updateWindowFlagsAndAppearance()
-                applyEffectiveState()
-                restartAutoCycleTimer()
+                evaluateState()
+                restartPeriodicCheck()
                 refreshNotification()
             }
 
             ACTION_SET_STATE -> {
                 val stateId = intent.getStringExtra(EXTRA_STATE_ID)
                 prefs.lockedStateId = stateId
+                tempOverrideState = null
                 ensureOverlayAttached()
-                applyEffectiveState()
-                restartAutoCycleTimer()
+                evaluateState()
+                restartPeriodicCheck()
                 notifyStateBroadcast()
             }
 
             else -> {
                 prefs.overlayEnabled = true
                 isHidden = false
+                lastInteractionAtMs = SystemClock.elapsedRealtime()
                 ensureOverlayAttached()
                 updateWindowFlagsAndAppearance()
-                applyEffectiveState()
-                restartAutoCycleTimer()
+                evaluateState()
+                restartPeriodicCheck()
                 refreshNotification()
             }
         }
@@ -147,6 +169,7 @@ class PetOverlayService : Service() {
     }
 
     override fun onDestroy() {
+        TypingAccessibilityService.listener = null
         handler.removeCallbacksAndMessages(null)
         batteryMonitor.stop()
         dismissQuickMenu()
@@ -155,6 +178,136 @@ class PetOverlayService : Service() {
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    private fun onTypingEvent(frantic: Boolean) {
+        val now = SystemClock.elapsedRealtime()
+        lastInteractionAtMs = now
+        typingActive = true
+        typingFrantic = frantic
+        handler.removeCallbacks(typingTimeoutRunnable)
+        handler.postDelayed(typingTimeoutRunnable, TYPING_TIMEOUT_MS)
+        evaluateState()
+    }
+
+    private fun triggerTempState(state: PetState, durationMs: Long) {
+        val now = SystemClock.elapsedRealtime()
+        lastInteractionAtMs = now
+        tempOverrideState = state
+        tempOverrideUntilMs = now + durationMs
+        handler.removeCallbacks(clearTempRunnable)
+        handler.postDelayed(clearTempRunnable, durationMs)
+        evaluateState()
+    }
+
+    /**
+     * Pure trigger-based priority engine (no random rotation, no text bubbles):
+     * P1: Temporary interactions (DRAG > POKE / manual feed SIP/SNACK)
+     * P2: Manual locked state (if user pinned a specific pose)
+     * P3: Real keyboard typing (frantic >=5/s -> SWEAT, normal -> TYPE)
+     * P4: System battery state (low <=20% -> SWEAT, charging -> REST)
+     * P5: Schedule & idle triggers (late night -> REST, idle 15m -> REST, meal -> SNACK, top of hour -> SIP)
+     * P6: Default quiet IDLE
+     */
+    private fun evaluateState() {
+        val view = petView ?: return
+        val nowElapsed = SystemClock.elapsedRealtime()
+
+        // P1: Dragging
+        if (isDragging) {
+            view.setPetState(PetState.DRAG)
+            return
+        }
+
+        // P1: Temporary interaction (poke / 9s manual feed)
+        val temp = tempOverrideState
+        if (temp != null && nowElapsed < tempOverrideUntilMs) {
+            view.setPetState(temp)
+            return
+        } else if (temp != null) {
+            tempOverrideState = null
+        }
+
+        // P2: Real keyboard typing takes priority over locked idle/schedule so bear follows your hands
+        if (typingActive) {
+            view.setPetState(if (typingFrantic) PetState.SWEAT else PetState.TYPE)
+            return
+        }
+
+        // P3: Manual pinned pose
+        PetState.fromId(prefs.lockedStateId)?.let { pinned ->
+            view.setPetState(pinned)
+            return
+        }
+
+        // P4: Battery state triggers
+        if (prefs.batteryLink) {
+            if (currentBattery.isLowBattery) {
+                view.setPetState(PetState.SWEAT)
+                return
+            }
+            if (currentBattery.isCharging) {
+                view.setPetState(PetState.REST)
+                return
+            }
+        }
+
+        // P5: Schedule & idle triggers
+        if (prefs.scheduleTrigger) {
+            val cal = Calendar.getInstance()
+            val hour = cal.get(Calendar.HOUR_OF_DAY)
+            val minute = cal.get(Calendar.MINUTE)
+            val minuteOfDay = hour * 60 + minute
+            val dayKey = "${cal.get(Calendar.YEAR)}-${cal.get(Calendar.DAY_OF_YEAR)}"
+
+            // Late night 23:30 - 07:00 -> REST
+            if (minuteOfDay >= 23 * 60 + 30 || minuteOfDay < 7 * 60) {
+                view.setPetState(PetState.REST)
+                return
+            }
+
+            // Active meal/hour triggered window
+            val activeSched = scheduledState
+            if (activeSched != null && nowElapsed < scheduledUntilMs) {
+                view.setPetState(activeSched)
+                return
+            } else if (activeSched != null) {
+                scheduledState = null
+            }
+
+            // Mealtime windows: 11:30-13:30 (lunch) & 17:30-19:30 (dinner) -> 3 min SNACK once per window
+            val mealWindow = when (minuteOfDay) {
+                in (11 * 60 + 30)..(13 * 60 + 30) -> "$dayKey-lunch"
+                in (17 * 60 + 30)..(19 * 60 + 30) -> "$dayKey-dinner"
+                else -> null
+            }
+            if (mealWindow != null && mealWindow != lastMealWindowKey) {
+                lastMealWindowKey = mealWindow
+                scheduledState = PetState.SNACK
+                scheduledUntilMs = nowElapsed + MEAL_DURATION_MS
+                view.setPetState(PetState.SNACK)
+                return
+            }
+
+            // Hourly sip reminder: top of hour (minute 0..1) -> 2 min SIP once per hour
+            val hourKey = "$dayKey-h$hour"
+            if (minute in 0..1 && hourKey != lastSipHourKey && mealWindow == null) {
+                lastSipHourKey = hourKey
+                scheduledState = PetState.SIP
+                scheduledUntilMs = nowElapsed + SIP_REMINDER_DURATION_MS
+                view.setPetState(PetState.SIP)
+                return
+            }
+
+            // 15 minutes with no touch/typing -> REST
+            if (nowElapsed - lastInteractionAtMs >= IDLE_SLEEP_TIMEOUT_MS) {
+                view.setPetState(PetState.REST)
+                return
+            }
+        }
+
+        // P6: Default quiet IDLE
+        view.setPetState(PetState.IDLE)
+    }
 
     @SuppressLint("ClickableViewAccessibility")
     private fun ensureOverlayAttached() {
@@ -188,22 +341,19 @@ class PetOverlayService : Service() {
         }
 
         val touchSlop = ViewConfiguration.get(this).scaledTouchSlop
-        val longPressRunnable = Runnable {
-            if (petView?.getPetState() != PetState.DRAG) {
-                toggleQuickMenu()
-            }
-        }
-
         var downRawX = 0f
         var downRawY = 0f
         var startWinX = 0
         var startWinY = 0
-        var dragging = false
+        var moved = false
         var longPressed = false
 
         val guardedLongPress = Runnable {
             longPressed = true
-            longPressRunnable.run()
+            if (!isDragging) {
+                lastInteractionAtMs = SystemClock.elapsedRealtime()
+                toggleQuickMenu()
+            }
         }
 
         view.setOnTouchListener { _, event ->
@@ -214,8 +364,9 @@ class PetOverlayService : Service() {
                     downRawY = event.rawY
                     startWinX = params.x
                     startWinY = params.y
-                    dragging = false
+                    moved = false
                     longPressed = false
+                    lastInteractionAtMs = SystemClock.elapsedRealtime()
                     handler.postDelayed(guardedLongPress, ViewConfiguration.getLongPressTimeout().toLong())
                     true
                 }
@@ -223,14 +374,14 @@ class PetOverlayService : Service() {
                 MotionEvent.ACTION_MOVE -> {
                     val dx = (event.rawX - downRawX).toInt()
                     val dy = (event.rawY - downRawY).toInt()
-                    if (!dragging && (abs(dx) > touchSlop || abs(dy) > touchSlop)) {
-                        dragging = true
+                    if (!moved && (abs(dx) > touchSlop || abs(dy) > touchSlop)) {
+                        moved = true
+                        isDragging = true
                         handler.removeCallbacks(guardedLongPress)
                         dismissQuickMenu()
-                        stateBeforeTemp = view.getPetState()
-                        applyState(PetState.DRAG)
+                        evaluateState()
                     }
-                    if (dragging) {
+                    if (moved) {
                         val (sw, sh) = getScreenSize()
                         params.x = (startWinX + dx).coerceIn(0, (sw - params.width).coerceAtLeast(0))
                         params.y = (startWinY + dy).coerceIn(0, (sh - params.height).coerceAtLeast(0))
@@ -241,7 +392,8 @@ class PetOverlayService : Service() {
 
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     handler.removeCallbacks(guardedLongPress)
-                    if (dragging) {
+                    if (moved) {
+                        isDragging = false
                         val (sw, _) = getScreenSize()
                         if (prefs.edgeSnap) {
                             val snapThreshold = dp(28f)
@@ -255,10 +407,11 @@ class PetOverlayService : Service() {
                         }
                         prefs.posX = params.x
                         prefs.posY = params.y
-                        applyEffectiveState()
+                        lastInteractionAtMs = SystemClock.elapsedRealtime()
+                        evaluateState()
                     } else if (!longPressed && event.actionMasked == MotionEvent.ACTION_UP) {
                         dismissQuickMenu()
-                        triggerPokeReaction()
+                        triggerTempState(PetState.POKE, POKE_DURATION_MS)
                     }
                     true
                 }
@@ -332,18 +485,28 @@ class PetOverlayService : Service() {
             row.addView(tv)
         }
 
-        addActionChip("自动", selected = prefs.lockedStateId == null) {
+        addActionChip("触发", selected = prefs.lockedStateId == null) {
             prefs.lockedStateId = null
-            applyEffectiveState()
-            restartAutoCycleTimer()
+            tempOverrideState = null
+            lastInteractionAtMs = SystemClock.elapsedRealtime()
+            evaluateState()
             notifyStateBroadcast()
         }
-        PetState.menuStates.forEach { st ->
-            addActionChip(st.label, selected = prefs.lockedStateId == st.id) {
-                prefs.lockedStateId = st.id
-                applyState(st)
-                notifyStateBroadcast()
-            }
+        addActionChip("喝水") {
+            triggerTempState(PetState.SIP, FEED_DURATION_MS)
+        }
+        addActionChip("汉堡") {
+            triggerTempState(PetState.SNACK, FEED_DURATION_MS)
+        }
+        addActionChip("打字", selected = prefs.lockedStateId == PetState.TYPE.id) {
+            prefs.lockedStateId = PetState.TYPE.id
+            evaluateState()
+            notifyStateBroadcast()
+        }
+        addActionChip("休息", selected = prefs.lockedStateId == PetState.REST.id) {
+            prefs.lockedStateId = PetState.REST.id
+            evaluateState()
+            notifyStateBroadcast()
         }
         addActionChip("穿透") {
             prefs.clickThrough = true
@@ -380,52 +543,9 @@ class PetOverlayService : Service() {
         menuParams = null
     }
 
-    private fun triggerPokeReaction() {
-        handler.removeCallbacks(restoreTempStateRunnable)
-        stateBeforeTemp = petView?.getPetState() ?: PetState.IDLE
-        applyState(PetState.POKE)
-        handler.postDelayed(restoreTempStateRunnable, 2200L)
-    }
-
-    private fun shouldAutoCycle(): Boolean {
-        if (!prefs.autoCycle) return false
-        if (prefs.lockedStateId != null) return false
-        if (prefs.batteryLink && (currentBattery.isLowBattery || currentBattery.isCharging)) return false
-        val st = petView?.getPetState()
-        return st != PetState.DRAG && st != PetState.POKE
-    }
-
-    private fun applyEffectiveState() {
-        val locked = PetState.fromId(prefs.lockedStateId)
-        if (locked != null) {
-            applyState(locked)
-            return
-        }
-        if (prefs.batteryLink) {
-            when {
-                currentBattery.isLowBattery -> {
-                    applyState(PetState.SWEAT)
-                    return
-                }
-                currentBattery.isCharging -> {
-                    applyState(PetState.REST)
-                    return
-                }
-            }
-        }
-        val list = PetState.autoCycleStates
-        applyState(list[autoStateIndex % list.size])
-    }
-
-    private fun applyState(state: PetState) {
-        petView?.setPetState(state)
-    }
-
-    private fun restartAutoCycleTimer() {
-        handler.removeCallbacks(autoCycleRunnable)
-        if (prefs.autoCycle) {
-            handler.postDelayed(autoCycleRunnable, AUTO_CYCLE_INTERVAL_MS)
-        }
+    private fun restartPeriodicCheck() {
+        handler.removeCallbacks(periodicCheckRunnable)
+        handler.postDelayed(periodicCheckRunnable, TRIGGER_CHECK_INTERVAL_MS)
     }
 
     private fun buildOverlayFlags(): Int {
@@ -530,7 +650,14 @@ class PetOverlayService : Service() {
         const val CHANNEL_ID = "jokebear_overlay_channel"
         const val NOTIFICATION_ID = 1001
         private const val BASE_PET_DP = 112f
-        private const val AUTO_CYCLE_INTERVAL_MS = 22_000L
+
+        private const val TRIGGER_CHECK_INTERVAL_MS = 15_000L
+        private const val TYPING_TIMEOUT_MS = 2_500L
+        private const val POKE_DURATION_MS = 2_200L
+        private const val FEED_DURATION_MS = 9_000L
+        private const val MEAL_DURATION_MS = 3 * 60_000L
+        private const val SIP_REMINDER_DURATION_MS = 2 * 60_000L
+        private const val IDLE_SLEEP_TIMEOUT_MS = 15 * 60_000L
 
         const val ACTION_START = "com.jokebear.pet.action.START"
         const val ACTION_STOP = "com.jokebear.pet.action.STOP"

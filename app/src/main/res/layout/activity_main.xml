@@ -154,6 +154,43 @@
                     app:strokeColor="@color/bear_line"
                     app:strokeWidth="1.5dp" />
             </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/tvAccessPerm"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="键盘打字感知：检查中"
+                    android:textColor="@color/bear_ink"
+                    android:textSize="13sp" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnGrantAccess"
+                    style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="38dp"
+                    android:text="去开启"
+                    android:textColor="@color/bear_ink"
+                    android:textSize="12sp"
+                    app:cornerRadius="19dp"
+                    app:strokeColor="@color/bear_line"
+                    app:strokeWidth="1.5dp" />
+            </LinearLayout>
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="打字感知仅记录按键频率（不读文字/密码、无联网），正常打字→敲键盘，狂敲→冒汗。"
+                android:textColor="@color/bear_muted"
+                android:textSize="11sp" />
         </LinearLayout>
 
         <!-- Display & Behavior Card -->
@@ -246,10 +283,10 @@
                 android:textSize="13sp" />
 
             <com.google.android.material.switchmaterial.SwitchMaterial
-                android:id="@+id/switchAutoCycle"
+                android:id="@+id/switchScheduleTrigger"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="自动轮播动作"
+                android:text="时段与久坐触发（深夜/15分无互动休息、饭点汉堡、整点喝水）"
                 android:textColor="@color/bear_ink"
                 android:textSize="13sp" />
 
@@ -291,7 +328,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
-                android:text="选择“自动”会温柔轮换，选择具体动作可固定显示。"
+                android:text="默认选“触发模式”，由打字/电量/时段自动触发；点具体动作可固定预览。"
                 android:textColor="@color/bear_muted"
                 android:textSize="12sp" />
 

@@ -46,12 +46,14 @@ class MainActivity : AppCompatActivity() {
     private lateinit var rowNotificationPerm: LinearLayout
     private lateinit var tvNotifPerm: TextView
     private lateinit var btnGrantNotif: MaterialButton
+    private lateinit var tvAccessPerm: TextView
+    private lateinit var btnGrantAccess: MaterialButton
     private lateinit var tvScaleValue: TextView
     private lateinit var seekScale: SeekBar
     private lateinit var tvAlphaValue: TextView
     private lateinit var seekAlpha: SeekBar
     private lateinit var switchClickThrough: SwitchMaterial
-    private lateinit var switchAutoCycle: SwitchMaterial
+    private lateinit var switchScheduleTrigger: SwitchMaterial
     private lateinit var switchBatteryLink: SwitchMaterial
     private lateinit var switchEdgeSnap: SwitchMaterial
     private lateinit var chipGroupStates: ChipGroup
@@ -123,19 +125,21 @@ class MainActivity : AppCompatActivity() {
         rowNotificationPerm = findViewById(R.id.rowNotificationPerm)
         tvNotifPerm = findViewById(R.id.tvNotifPerm)
         btnGrantNotif = findViewById(R.id.btnGrantNotif)
+        tvAccessPerm = findViewById(R.id.tvAccessPerm)
+        btnGrantAccess = findViewById(R.id.btnGrantAccess)
         tvScaleValue = findViewById(R.id.tvScaleValue)
         seekScale = findViewById(R.id.seekScale)
         tvAlphaValue = findViewById(R.id.tvAlphaValue)
         seekAlpha = findViewById(R.id.seekAlpha)
         switchClickThrough = findViewById(R.id.switchClickThrough)
-        switchAutoCycle = findViewById(R.id.switchAutoCycle)
+        switchScheduleTrigger = findViewById(R.id.switchScheduleTrigger)
         switchBatteryLink = findViewById(R.id.switchBatteryLink)
         switchEdgeSnap = findViewById(R.id.switchEdgeSnap)
         chipGroupStates = findViewById(R.id.chipGroupStates)
     }
 
     private fun setupStateChips() {
-        val autoChip = buildChip("自动", tagValue = null)
+        val autoChip = buildChip("触发", tagValue = null)
         chipGroupStates.addView(autoChip)
         PetState.menuStates.forEach { state ->
             chipGroupStates.addView(buildChip(state.label, tagValue = state.id))
@@ -154,7 +158,7 @@ class MainActivity : AppCompatActivity() {
                 previewState = PetState.fromId(chosenId) ?: PetState.IDLE
                 previewFrameIdx = 0
                 tvPreviewStatus.text = if (chosenId == null) {
-                    "当前动作：自动轮播"
+                    "当前模式：触发模式（默认待机）"
                 } else {
                     "当前动作：${previewState.label}（已固定）"
                 }
@@ -180,6 +184,10 @@ class MainActivity : AppCompatActivity() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
+        }
+
+        btnGrantAccess.setOnClickListener {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }
 
         btnToggleOverlay.setOnClickListener {
@@ -230,9 +238,9 @@ class MainActivity : AppCompatActivity() {
             if (prefs.overlayEnabled) sendServiceAction(PetOverlayService.ACTION_APPLY_SETTINGS)
         }
 
-        switchAutoCycle.setOnCheckedChangeListener { buttonView, isChecked ->
+        switchScheduleTrigger.setOnCheckedChangeListener { buttonView, isChecked ->
             if (!buttonView.isPressed) return@setOnCheckedChangeListener
-            prefs.autoCycle = isChecked
+            prefs.scheduleTrigger = isChecked
             if (prefs.overlayEnabled) sendServiceAction(PetOverlayService.ACTION_APPLY_SETTINGS)
         }
 
@@ -265,6 +273,20 @@ class MainActivity : AppCompatActivity() {
         } else {
             rowNotificationPerm.visibility = View.GONE
         }
+
+        val hasAccess = isTypingAccessibilityEnabled()
+        tvAccessPerm.text = if (hasAccess) "键盘打字感知：已开启" else "键盘打字感知：未开启"
+        tvAccessPerm.setTextColor(ContextCompat.getColor(this, if (hasAccess) R.color.bear_ok else R.color.bear_warn))
+        btnGrantAccess.visibility = if (hasAccess) View.GONE else View.VISIBLE
+    }
+
+    private fun isTypingAccessibilityEnabled(): Boolean {
+        val expected = "$packageName/${TypingAccessibilityService::class.java.canonicalName}"
+        val enabledServices = Settings.Secure.getString(
+            contentResolver,
+            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+        ) ?: return false
+        return enabledServices.split(':').any { it.equals(expected, ignoreCase = true) }
     }
 
     private fun syncUiFromPrefs() {
@@ -277,7 +299,7 @@ class MainActivity : AppCompatActivity() {
         tvAlphaValue.text = "$alphaPct%"
 
         switchClickThrough.isChecked = prefs.clickThrough
-        switchAutoCycle.isChecked = prefs.autoCycle
+        switchScheduleTrigger.isChecked = prefs.scheduleTrigger
         switchBatteryLink.isChecked = prefs.batteryLink
         switchEdgeSnap.isChecked = prefs.edgeSnap
 
@@ -292,7 +314,7 @@ class MainActivity : AppCompatActivity() {
         }
         previewState = PetState.fromId(lockedId) ?: PetState.IDLE
         tvPreviewStatus.text = if (lockedId == null) {
-            "当前动作：自动轮播"
+            "当前模式：触发模式（默认待机）"
         } else {
             "当前动作：${previewState.label}（已固定）"
         }

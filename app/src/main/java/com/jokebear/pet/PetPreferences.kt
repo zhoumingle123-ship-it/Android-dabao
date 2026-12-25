@@ -23,9 +23,9 @@ class PetPreferences(context: Context) {
         get() = prefs.getBoolean(KEY_CLICK_THROUGH, false)
         set(value) = prefs.edit().putBoolean(KEY_CLICK_THROUGH, value).apply()
 
-    var autoCycle: Boolean
-        get() = prefs.getBoolean(KEY_AUTO_CYCLE, true)
-        set(value) = prefs.edit().putBoolean(KEY_AUTO_CYCLE, value).apply()
+    var scheduleTrigger: Boolean
+        get() = prefs.getBoolean(KEY_SCHEDULE_TRIGGER, true)
+        set(value) = prefs.edit().putBoolean(KEY_SCHEDULE_TRIGGER, value).apply()
 
     var batteryLink: Boolean
         get() = prefs.getBoolean(KEY_BATTERY_LINK, true)
@@ -56,7 +56,7 @@ class PetPreferences(context: Context) {
         private const val KEY_SCALE = "pet_scale"
         private const val KEY_ALPHA = "pet_alpha"
         private const val KEY_CLICK_THROUGH = "click_through"
-        private const val KEY_AUTO_CYCLE = "auto_cycle"
+        private const val KEY_SCHEDULE_TRIGGER = "schedule_trigger"
         private const val KEY_BATTERY_LINK = "battery_link"
         private const val KEY_EDGE_SNAP = "edge_snap"
         private const val KEY_LOCKED_STATE = "locked_state"

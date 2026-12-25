@@ -2,4 +2,5 @@
     <string name="app_name">自嘲熊桌宠</string>
     <string name="notification_channel_name">自嘲熊悬浮窗控制</string>
     <string name="notification_channel_desc">用于保持自嘲熊在桌面悬浮，并提供解锁穿透、隐藏与关闭快捷按钮。</string>
+    <string name="accessibility_service_desc">仅监听“正在打字”的事件频率以触发自嘲熊敲键盘/冒汗动画；绝不读取任何文字、聊天内容或密码，且应用无联网权限。</string>
 </resources>
