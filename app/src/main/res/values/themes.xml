@@ -1,0 +1,11 @@
+<resources>
+    <style name="Theme.JokeBearPet" parent="Theme.MaterialComponents.Light.NoActionBar">
+        <item name="colorPrimary">@color/bear_accent</item>
+        <item name="colorPrimaryVariant">@color/bear_ink</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorSecondary">@color/bear_accent</item>
+        <item name="android:windowBackground">@color/bear_bg</item>
+        <item name="android:statusBarColor">@color/bear_bg</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+</resources>

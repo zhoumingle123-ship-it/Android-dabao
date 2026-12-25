@@ -1,0 +1,12 @@
+<resources>
+    <color name="bear_bg">#F7F6F2</color>
+    <color name="bear_card">#FFFFFF</color>
+    <color name="bear_ink">#181818</color>
+    <color name="bear_muted">#6D6D6D</color>
+    <color name="bear_line">#1E1E1E</color>
+    <color name="bear_soft_border">#E3E1DB</color>
+    <color name="bear_accent">#1A1A1A</color>
+    <color name="bear_accent_soft">#ECEAE4</color>
+    <color name="bear_ok">#2E7D32</color>
+    <color name="bear_warn">#C62828</color>
+</resources>

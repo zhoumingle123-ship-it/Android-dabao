@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">自嘲熊桌宠</string>
+    <string name="notification_channel_name">自嘲熊悬浮窗控制</string>
+    <string name="notification_channel_desc">用于保持自嘲熊在桌面悬浮，并提供解锁穿透、隐藏与关闭快捷按钮。</string>
+</resources>
